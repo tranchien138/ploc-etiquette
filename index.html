@@ -7,7 +7,7 @@
 <meta name="ploc:icon" content="camera">
 <meta name="description" content="Photographie l'étiquette avant et arrière, l'IA (API Anthropic Claude) lit les infos et crée la fiche du vin dans ta cave après validation.">
 <meta name="author" content="sergiu">
-<meta name="ploc:version" content="1.6.2">
+<meta name="ploc:version" content="1.7.0">
 <meta name="ploc:category" content="tools">
 <meta name="ploc:permissions" content="write">
 <title>Étiquette → fiche</title>
@@ -45,7 +45,7 @@
     <div class="top">
         <div>
             <h1>Étiquette → fiche</h1>
-            <div class="muted">Photo avant + arrière, l'IA remplit la fiche, tu valides. <small>(v1.6.2 · Claude)</small></div>
+            <div class="muted">Photo avant + arrière, l'IA remplit la fiche, tu valides. <small>(v1.7 · Claude)</small></div>
         </div>
         <button class="ghost" id="btnKey" type="button">Clé API</button>
     </div>
@@ -109,7 +109,7 @@
     // Réglages
     const KEY_STORAGE = "etiquette-auto.anthropicKey";
     // Modèles Claude essayés dans l'ordre : Haiku (rapide, peu cher), puis Sonnet si surcharge
-    const AI_MODELS = ["claude-haiku-5-5", "claude-sonnet-5-5"];
+    const AI_MODELS = ["claude-sonnet-5-5", "claude-haiku-5-5"];
     const AI_URL = "https://api.anthropic.com/v1/messages";
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     const MAX_SIDE = 1000;                         // la photo est réduite avant envoi (plus léger = plus rapide)
@@ -187,7 +187,12 @@
             "drinkFrom, drinkTo (années de la période de dégustation conseillée), apogeeFrom, apogeeTo (années), " +
             "serviceFrom, serviceTo (température de service en °C), " +
             "pairings (accords mets-vin, texte court), tasting (description de dégustation en 2 phrases), " +
-            "producerInfo (infos utiles lues sur la contre-étiquette : vinification, élevage, allergènes, texte court). En français.";
+            "producerInfo (infos utiles lues sur la contre-étiquette : vinification, élevage, allergènes, texte court). En français. " +
+            "IMPORTANT : remplis TOUS les champs. Ce qui n'est pas écrit sur l'étiquette, estime-le avec tes connaissances " +
+            "(cépages typiques de ce vin ou de ce producteur, période de dégustation et apogée selon le style, le millésime et l'année actuelle " +
+            new Date().getFullYear() + " ; sans millésime, considère le vin à boire maintenant). " +
+            "Pour un vin hors de France sans appellation, mets l'indication géographique dans appellation (ex. South Eastern Australia). " +
+            "N'utilise null que si c'est vraiment impossible.";
 
         const content = images.map(b => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: b } }))
             .concat([{ type: "text", text: prompt }]);
