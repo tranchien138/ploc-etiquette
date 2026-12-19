@@ -7,7 +7,7 @@
 <meta name="ploc:icon" content="food-pairing">
 <meta name="description" content="Dis ce que tu manges, l'IA (API Anthropic Claude) choisit la bouteille de ta cave et dit où elle est ; analyse aussi ce qu'il faut boire ou garder.">
 <meta name="author" content="sergiu">
-<meta name="ploc:version" content="1.5.0">
+<meta name="ploc:version" content="1.5.1">
 <meta name="ploc:category" content="tasting">
 <meta name="ploc:permissions" content="read">
 <title>Accords mets-vins</title>
@@ -44,7 +44,7 @@
         <div>
             <h1>Accords mets-vins</h1>
             <div class="muted" id="summary">Chargement de ta cave…</div>
-            <small class="muted">v1.5 · Claude</small>
+            <small class="muted">v1.5.1 · Claude</small>
         </div>
         <button class="ghost" id="btnKey" type="button">Clé API</button>
     </div>
@@ -176,7 +176,7 @@
         const apiKey = readKey() || await askKey();
         if (!apiKey) throw new Error("Clé API manquante");
         const bodyFor = model => JSON.stringify({
-            model, max_tokens: 4000, temperature: 0.3,
+            model, max_tokens: 4000,
             messages: [{ role: "user", content: prompt }]
         });
         let lastError = "Pas de réponse du service IA";
