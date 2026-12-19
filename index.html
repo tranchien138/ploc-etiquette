@@ -7,7 +7,7 @@
 <meta name="ploc:icon" content="camera">
 <meta name="description" content="Photographie l'étiquette avant et arrière, l'IA (API Anthropic Claude) lit les infos et crée la fiche du vin dans ta cave après validation.">
 <meta name="author" content="sergiu">
-<meta name="ploc:version" content="1.6.0">
+<meta name="ploc:version" content="1.6.1">
 <meta name="ploc:category" content="tools">
 <meta name="ploc:permissions" content="write">
 <title>Étiquette → fiche</title>
@@ -45,7 +45,7 @@
     <div class="top">
         <div>
             <h1>Étiquette → fiche</h1>
-            <div class="muted">Photo avant + arrière, l'IA remplit la fiche, tu valides. <small>(v1.6 · Claude)</small></div>
+            <div class="muted">Photo avant + arrière, l'IA remplit la fiche, tu valides. <small>(v1.6.1 · Claude)</small></div>
         </div>
         <button class="ghost" id="btnKey" type="button">Clé API</button>
     </div>
@@ -181,7 +181,7 @@
         const content = images.map(b => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: b } }))
             .concat([{ type: "text", text: prompt }]);
         const bodyFor = model => JSON.stringify({
-            model, max_tokens: 1200, temperature: 0.2,
+            model, max_tokens: 1200,
             messages: [{ role: "user", content }]
         });
         let data = null, lastError = "Pas de réponse du service IA";
