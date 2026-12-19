@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="ploc:name" content="Étiquette → fiche">
 <meta name="ploc:icon" content="camera">
-<meta name="description" content="Photographie l'étiquette avant et arrière, l'IA (API Mistral) lit les infos et crée la fiche du vin dans ta cave après validation.">
+<meta name="description" content="Photographie l'étiquette avant et arrière, l'IA (API Anthropic Claude) lit les infos et crée la fiche du vin dans ta cave après validation.">
 <meta name="author" content="sergiu">
-<meta name="ploc:version" content="1.5.0">
+<meta name="ploc:version" content="1.6.0">
 <meta name="ploc:category" content="tools">
 <meta name="ploc:permissions" content="write">
 <title>Étiquette → fiche</title>
@@ -45,7 +45,7 @@
     <div class="top">
         <div>
             <h1>Étiquette → fiche</h1>
-            <div class="muted">Photo avant + arrière, l'IA remplit la fiche, tu valides. <small>(v1.5 · Mistral)</small></div>
+            <div class="muted">Photo avant + arrière, l'IA remplit la fiche, tu valides. <small>(v1.6 · Claude)</small></div>
         </div>
         <button class="ghost" id="btnKey" type="button">Clé API</button>
     </div>
@@ -107,10 +107,10 @@
 <script>
 (() => {
     // Réglages
-    const KEY_STORAGE = "etiquette-auto.mistralKey";
-    // Modèles Mistral essayés dans l'ordre (tous lisent les images)
-    const AI_MODELS = ["mistral-small-latest", "pixtral-12b-latest"];
-    const AI_URL = "https://api.mistral.ai/v1/chat/completions";
+    const KEY_STORAGE = "etiquette-auto.anthropicKey";
+    // Modèles Claude essayés dans l'ordre : Haiku (rapide, peu cher), puis Sonnet si surcharge
+    const AI_MODELS = ["claude-haiku-5-5", "claude-sonnet-5-5"];
+    const AI_URL = "https://api.anthropic.com/v1/messages";
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     const MAX_SIDE = 1000;                         // la photo est réduite avant envoi (plus léger = plus rapide)
 
@@ -127,9 +127,9 @@
 
     async function askKey() {
         const v = await sdk.dialog.prompt({
-            title: "Clé API Mistral",
-            message: "Colle ta clé (console.mistral.ai → API Keys). Elle reste sur ce téléphone.",
-            placeholder: "ta clé Mistral",
+            title: "Clé API Anthropic",
+            message: "Colle ta clé (console.anthropic.com → API Keys). Elle reste sur ce téléphone.",
+            placeholder: "sk-ant-...",
             defaultValue: readKey()
         });
         if (v && v.trim()) { writeKey(v.trim()); await sdk.dialog.toast("Clé enregistrée"); }
@@ -178,12 +178,11 @@
             "pairings (accords mets-vin, texte court), tasting (description de dégustation en 2 phrases), " +
             "producerInfo (infos utiles lues sur la contre-étiquette : vinification, élevage, allergènes, texte court). En français.";
 
-        const content = images.map(b => ({ type: "image_url", image_url: "data:image/jpeg;base64," + b }))
+        const content = images.map(b => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: b } }))
             .concat([{ type: "text", text: prompt }]);
         const bodyFor = model => JSON.stringify({
-            model, temperature: 0.2,
-            messages: [{ role: "user", content }],
-            response_format: { type: "json_object" }
+            model, max_tokens: 1200, temperature: 0.2,
+            messages: [{ role: "user", content }]
         });
         let data = null, lastError = "Pas de réponse du service IA";
         // 2 essais par modèle, puis modèle suivant (erreurs 429 / 5xx = surcharge temporaire)
@@ -195,7 +194,7 @@
                 try {
                     res = await sdk.network.request({
                         url: AI_URL, method: "POST", timeout: 90000,
-                        headers: { "content-type": "application/json", "authorization": "Bearer " + apiKey },
+                        headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
                         body: bodyFor(model)
                     });
                 } catch (e) {
@@ -206,14 +205,14 @@
                 let parsed = null;
                 try { parsed = JSON.parse(res.body); } catch (e) { continue; }
                 if (res.status === 200) { data = parsed; break outer; }
-                lastError = parsed.message || (parsed.error && parsed.error.message) || parsed.detail || ("Erreur " + res.status);
+                lastError = (parsed.error && parsed.error.message) || parsed.message || ("Erreur " + res.status);
                 if (typeof lastError !== "string") lastError = JSON.stringify(lastError);
                 if (res.status === 400 || res.status === 401 || res.status === 403) throw new Error(lastError);
-                if (res.status === 404 || res.status === 422) break;   // modèle indisponible : on passe au suivant
+                if (res.status === 404) break;   // modèle indisponible : on passe au suivant
             }
         }
         if (!data) throw new Error(lastError + " Réessaie dans une minute.");
-        const text = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || "";
+        const text = (data.content || []).map(c => c.text || "").join("");
         if (!text) throw new Error("L'IA n'a rien renvoyé, réessaie avec une photo plus nette");
         const json = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
         return JSON.parse(json);
