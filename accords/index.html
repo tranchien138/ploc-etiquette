@@ -7,7 +7,7 @@
 <meta name="ploc:icon" content="food-pairing">
 <meta name="description" content="Dis ce que tu manges, l'IA (API Anthropic Claude) choisit la bouteille de ta cave et dit où elle est ; analyse aussi ce qu'il faut boire ou garder.">
 <meta name="author" content="sergiu">
-<meta name="ploc:version" content="1.5.1">
+<meta name="ploc:version" content="1.5.2">
 <meta name="ploc:category" content="tasting">
 <meta name="ploc:permissions" content="read">
 <title>Accords mets-vins</title>
@@ -44,7 +44,7 @@
         <div>
             <h1>Accords mets-vins</h1>
             <div class="muted" id="summary">Chargement de ta cave…</div>
-            <small class="muted">v1.5.1 · Claude</small>
+            <small class="muted">v1.5.2 · Claude</small>
         </div>
         <button class="ghost" id="btnKey" type="button">Clé API</button>
     </div>
@@ -172,11 +172,22 @@
     }
 
     // ---------- IA ----------
+    // Extrait l'objet JSON de la réponse (même entourée de texte ou de ```json)
+    function parseJSON(text, stopReason) {
+        const start = text.indexOf("{"), end = text.lastIndexOf("}");
+        if (start < 0 || end <= start) {
+            throw new Error(stopReason === "max_tokens"
+                ? "Réponse de l'IA coupée (trop longue), réessaie."
+                : "Réponse de l'IA illisible : " + text.slice(0, 120));
+        }
+        return JSON.parse(text.slice(start, end + 1));
+    }
+
     async function askAI(prompt) {
         const apiKey = readKey() || await askKey();
         if (!apiKey) throw new Error("Clé API manquante");
         const bodyFor = model => JSON.stringify({
-            model, max_tokens: 4000,
+            model, max_tokens: 12000,
             messages: [{ role: "user", content: prompt }]
         });
         let lastError = "Pas de réponse du service IA";
@@ -199,7 +210,7 @@
                 try { data = JSON.parse(res.body); } catch (e) { continue; }
                 if (res.status === 200) {
                     const text = (data.content || []).map(c => c.text || "").join("");
-                    return JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+                    return parseJSON(text, data.stop_reason);
                 }
                 lastError = (data.error && data.error.message) || data.message || ("Erreur " + res.status);
                 if (typeof lastError !== "string") lastError = JSON.stringify(lastError);
@@ -264,7 +275,7 @@
             const prompt = "Tu es sommelier. Nous sommes en " + YEAR + ". Pour chaque vin de ma cave (JSON) : " +
                 JSON.stringify(list) + ", estime son potentiel de garde (utilise periodeSaisie si elle existe). " +
                 "Réponds UNIQUEMENT en JSON : {\"items\":[{\"id\":\"…\",\"status\":\"boire|apogee|garder\"," +
-                "\"from\":année début apogée,\"to\":année fin apogée,\"why\":\"raison très courte en français\"}]}. " +
+                "\"from\":année début apogée,\"to\":année fin apogée,\"why\":\"raison en 8 mots max\"}]}. " +
                 "boire = à boire maintenant ou rapidement (déclin proche ou vin à boire jeune), " +
                 "apogee = à son meilleur en ce moment, garder = gagnera à attendre.";
             const r = await askAI(prompt);
