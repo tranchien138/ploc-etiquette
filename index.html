@@ -7,7 +7,7 @@
 <meta name="ploc:icon" content="camera">
 <meta name="description" content="Photographie l'étiquette avant et arrière, l'IA (API Gemini de Google) lit les infos et crée la fiche du vin dans ta cave après validation.">
 <meta name="author" content="sergiu">
-<meta name="ploc:version" content="1.2.0">
+<meta name="ploc:version" content="1.3.0">
 <meta name="ploc:category" content="tools">
 <meta name="ploc:permissions" content="write">
 <title>Étiquette → fiche</title>
@@ -108,8 +108,10 @@
 (() => {
     // Réglages
     const KEY_STORAGE = "etiquette-auto.geminiKey";
-    const AI_MODEL = "gemini-flash-latest";       // dernier modèle Flash de Google (offre gratuite)
-    const AI_URL = "https://generativelanguage.googleapis.com/v1beta/models/" + AI_MODEL + ":generateContent";
+    // Modèles essayés dans l'ordre : si le premier est saturé, on passe au suivant
+    const AI_MODELS = ["gemini-flash-latest", "gemini-flash-lite-latest"];
+    const aiUrl = m => "https://generativelanguage.googleapis.com/v1beta/models/" + m + ":generateContent";
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
     const MAX_SIDE = 1280;                         // la photo est réduite avant envoi
 
     const $ = id => document.getElementById(id);
@@ -176,23 +178,32 @@
             "pairings (accords mets-vin, texte court), tasting (description de dégustation en 2 phrases), " +
             "producerInfo (infos utiles lues sur la contre-étiquette : vinification, élevage, allergènes, texte court). En français.";
 
-        const res = await sdk.network.request({
-            url: AI_URL,
-            method: "POST",
-            timeout: 60000,
-            headers: {
-                "content-type": "application/json",
-                "x-goog-api-key": apiKey
-            },
-            body: JSON.stringify({
-                contents: [{ parts: images.map(b => ({ inline_data: { mime_type: "image/jpeg", data: b } }))
-                    .concat([{ text: prompt }]) }],
-                generationConfig: { responseMimeType: "application/json" }
-            })
+        const body = JSON.stringify({
+            contents: [{ parts: images.map(b => ({ inline_data: { mime_type: "image/jpeg", data: b } }))
+                .concat([{ text: prompt }]) }],
+            generationConfig: { responseMimeType: "application/json" }
         });
-        if (!res || !res.body) throw new Error("Pas de réponse du service IA");
-        const data = JSON.parse(res.body);
-        if (res.status !== 200) throw new Error((data.error && data.error.message) || ("Erreur " + res.status));
+        let data = null, lastError = "Pas de réponse du service IA";
+        // 2 essais par modèle, puis modèle suivant (erreurs 429 / 5xx = surcharge temporaire)
+        outer:
+        for (const model of AI_MODELS) {
+            for (let attempt = 0; attempt < 2; attempt++) {
+                if (attempt) { status("Serveur IA chargé, nouvel essai…"); await sleep(3000); }
+                const res = await sdk.network.request({
+                    url: aiUrl(model), method: "POST", timeout: 60000,
+                    headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+                    body
+                });
+                if (!res || !res.body) continue;
+                let parsed = null;
+                try { parsed = JSON.parse(res.body); } catch (e) { continue; }
+                if (res.status === 200) { data = parsed; break outer; }
+                lastError = (parsed.error && parsed.error.message) || ("Erreur " + res.status);
+                if (res.status === 400 || res.status === 401 || res.status === 403) throw new Error(lastError);
+                if (res.status === 404) break;   // modèle indisponible : on passe au suivant
+            }
+        }
+        if (!data) throw new Error(lastError + " Réessaie dans une minute.");
         const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
         const text = parts.map(p => p.text || "").join("");
         if (!text) throw new Error("L'IA n'a rien renvoyé, réessaie avec une photo plus nette");
