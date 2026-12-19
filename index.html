@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="ploc:name" content="Étiquette → fiche">
 <meta name="ploc:icon" content="camera">
-<meta name="description" content="Photographie l'étiquette avant et arrière, l'IA (API Gemini de Google) lit les infos et crée la fiche du vin dans ta cave après validation.">
+<meta name="description" content="Photographie l'étiquette avant et arrière, l'IA (API Mistral) lit les infos et crée la fiche du vin dans ta cave après validation.">
 <meta name="author" content="sergiu">
-<meta name="ploc:version" content="1.3.0">
+<meta name="ploc:version" content="1.4.0">
 <meta name="ploc:category" content="tools">
 <meta name="ploc:permissions" content="write">
 <title>Étiquette → fiche</title>
@@ -107,10 +107,10 @@
 <script>
 (() => {
     // Réglages
-    const KEY_STORAGE = "etiquette-auto.geminiKey";
-    // Modèles essayés dans l'ordre : si le premier est saturé, on passe au suivant
-    const AI_MODELS = ["gemini-flash-latest", "gemini-flash-lite-latest"];
-    const aiUrl = m => "https://generativelanguage.googleapis.com/v1beta/models/" + m + ":generateContent";
+    const KEY_STORAGE = "etiquette-auto.mistralKey";
+    // Modèles Mistral essayés dans l'ordre (tous lisent les images)
+    const AI_MODELS = ["mistral-small-latest", "pixtral-12b-latest"];
+    const AI_URL = "https://api.mistral.ai/v1/chat/completions";
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     const MAX_SIDE = 1280;                         // la photo est réduite avant envoi
 
@@ -127,9 +127,9 @@
 
     async function askKey() {
         const v = await sdk.dialog.prompt({
-            title: "Clé API Gemini",
-            message: "Colle ta clé (aistudio.google.com/apikey). Elle reste sur ce téléphone.",
-            placeholder: "AIza...",
+            title: "Clé API Mistral",
+            message: "Colle ta clé (console.mistral.ai → API Keys). Elle reste sur ce téléphone.",
+            placeholder: "ta clé Mistral",
             defaultValue: readKey()
         });
         if (v && v.trim()) { writeKey(v.trim()); await sdk.dialog.toast("Clé enregistrée"); }
@@ -178,10 +178,12 @@
             "pairings (accords mets-vin, texte court), tasting (description de dégustation en 2 phrases), " +
             "producerInfo (infos utiles lues sur la contre-étiquette : vinification, élevage, allergènes, texte court). En français.";
 
-        const body = JSON.stringify({
-            contents: [{ parts: images.map(b => ({ inline_data: { mime_type: "image/jpeg", data: b } }))
-                .concat([{ text: prompt }]) }],
-            generationConfig: { responseMimeType: "application/json" }
+        const content = images.map(b => ({ type: "image_url", image_url: "data:image/jpeg;base64," + b }))
+            .concat([{ type: "text", text: prompt }]);
+        const bodyFor = model => JSON.stringify({
+            model, temperature: 0.2,
+            messages: [{ role: "user", content }],
+            response_format: { type: "json_object" }
         });
         let data = null, lastError = "Pas de réponse du service IA";
         // 2 essais par modèle, puis modèle suivant (erreurs 429 / 5xx = surcharge temporaire)
@@ -190,22 +192,22 @@
             for (let attempt = 0; attempt < 2; attempt++) {
                 if (attempt) { status("Serveur IA chargé, nouvel essai…"); await sleep(3000); }
                 const res = await sdk.network.request({
-                    url: aiUrl(model), method: "POST", timeout: 60000,
-                    headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
-                    body
+                    url: AI_URL, method: "POST", timeout: 60000,
+                    headers: { "content-type": "application/json", "authorization": "Bearer " + apiKey },
+                    body: bodyFor(model)
                 });
                 if (!res || !res.body) continue;
                 let parsed = null;
                 try { parsed = JSON.parse(res.body); } catch (e) { continue; }
                 if (res.status === 200) { data = parsed; break outer; }
-                lastError = (parsed.error && parsed.error.message) || ("Erreur " + res.status);
+                lastError = parsed.message || (parsed.error && parsed.error.message) || parsed.detail || ("Erreur " + res.status);
+                if (typeof lastError !== "string") lastError = JSON.stringify(lastError);
                 if (res.status === 400 || res.status === 401 || res.status === 403) throw new Error(lastError);
-                if (res.status === 404) break;   // modèle indisponible : on passe au suivant
+                if (res.status === 404 || res.status === 422) break;   // modèle indisponible : on passe au suivant
             }
         }
         if (!data) throw new Error(lastError + " Réessaie dans une minute.");
-        const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
-        const text = parts.map(p => p.text || "").join("");
+        const text = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || "";
         if (!text) throw new Error("L'IA n'a rien renvoyé, réessaie avec une photo plus nette");
         const json = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
         return JSON.parse(json);
