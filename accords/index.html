@@ -3,58 +3,99 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="ploc:name" content="Accords mets-vins">
+<meta name="ploc:name" content="Sommelier">
 <meta name="ploc:icon" content="food-pairing">
-<meta name="description" content="Dis ce que tu manges, l'IA (API Anthropic Claude) choisit la bouteille de ta cave et dit où elle est ; analyse aussi ce qu'il faut boire ou garder.">
+<meta name="description" content="Discute avec un sommelier IA (Claude) qui connaît ta cave : quelle bouteille ouvrir selon l'occasion, avec qui et ce que tu manges, où elle est rangée, et ce qu'il faut boire en priorité.">
 <meta name="author" content="sergiu">
-<meta name="ploc:version" content="1.5.2">
+<meta name="ploc:version" content="2.0.0">
 <meta name="ploc:category" content="tasting">
 <meta name="ploc:permissions" content="read">
-<title>Accords mets-vins</title>
+<title>Sommelier</title>
 <style>
-    :root { color-scheme: light dark; --bg: #f5f0eb; --card: #fff; --text: #2c2c2c; --muted: #777; --accent: #7b2d42; --line: #e4dcd5; }
+    :root { color-scheme: light dark; --bg: #f5f0eb; --card: #fff; --text: #2c2c2c; --muted: #777; --accent: #7b2d42; --line: #e4dcd5; --bubble: #efe6e0; }
     @media (prefers-color-scheme: dark) {
-        :root { --bg: #1c1a1b; --card: #2a2627; --text: #f1ecea; --muted: #a39b98; --accent: #d0657f; --line: #3b3536; }
+        :root { --bg: #1c1a1b; --card: #2a2627; --text: #f1ecea; --muted: #a39b98; --accent: #d0657f; --line: #3b3536; --bubble: #352f30; }
     }
     *, *::before, *::after { box-sizing: border-box; }
     body { font-family: -apple-system, system-ui, Arial, sans-serif; margin: 0; padding: 20px; padding-bottom: calc(20px + env(safe-area-inset-bottom)); background: var(--bg); color: var(--text); }
     h1 { color: var(--accent); margin: 0 0 4px; font-size: 1.4rem; }
     h2 { font-size: 1.05rem; margin: 0 0 8px; }
+    h3 { font-size: .95rem; margin: 14px 0 0; color: var(--accent); }
     .muted { color: var(--muted); font-size: .9rem; }
     .card { background: var(--card); border-radius: 12px; padding: 16px; margin-top: 16px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
     button { font: inherit; min-height: 44px; border-radius: 10px; border: 0; padding: 10px 16px; cursor: pointer; }
     .primary { background: var(--accent); color: #fff; width: 100%; font-weight: 600; margin-top: 10px; }
     .ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
     button:disabled { opacity: .5; }
-    textarea { font: inherit; width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); min-height: 70px; }
-    .wine { border-top: 1px solid var(--line); padding: 12px 0; }
-    .wine:first-child { border-top: 0; }
-    .wine b { display: block; }
-    .wine .why { margin: 6px 0; }
-    .wine .where { font-size: .85rem; margin-top: 2px; }
-    h3 { font-size: .95rem; margin: 14px 0 0; color: var(--accent); }
-    .wine button { min-height: 36px; padding: 6px 12px; font-size: .85rem; }
+    textarea { font: inherit; width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); min-height: 60px; }
     .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
     .top button { min-height: 36px; padding: 6px 10px; font-size: .85rem; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+    .chip { min-height: 34px; padding: 6px 12px; border-radius: 17px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: .85rem; }
+    .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .label { font-size: .8rem; color: var(--muted); margin-top: 6px; }
+    .msg { padding: 10px 12px; border-radius: 12px; margin-top: 10px; white-space: pre-wrap; }
+    .msg.me { background: var(--accent); color: #fff; margin-left: 15%; }
+    .msg.ai { background: var(--bubble); margin-right: 5%; }
+    .wine { border-top: 1px solid var(--line); padding: 12px 0; }
+    .wine:first-child { border-top: 0; }
+    .msg .wine { border-top-color: rgba(127,127,127,.25); }
+    .wine b { display: block; }
+    .wine .why { margin: 6px 0; }
+    .wine .desc { margin: 6px 0; font-style: italic; }
+    .wine .where { font-size: .85rem; margin-top: 2px; }
+    .wine button { min-height: 36px; padding: 6px 12px; font-size: .85rem; }
+    .tag { display: inline-block; font-size: .75rem; padding: 2px 8px; border-radius: 10px; margin-top: 4px; background: var(--line); }
+    .tag.urgent { background: #c9542e; color: #fff; }
     #status { margin-top: 10px; min-height: 1.2em; }
+    .row { display: flex; gap: 8px; }
+    .row > * { flex: 1; }
 </style>
 </head>
 <body>
     <div class="top">
         <div>
-            <h1>Accords mets-vins</h1>
+            <h1>🍷 Sommelier</h1>
             <div class="muted" id="summary">Chargement de ta cave…</div>
-            <small class="muted">v1.5.2 · Claude</small>
+            <small class="muted">v2.0 · Claude</small>
         </div>
         <button class="ghost" id="btnKey" type="button">Clé API</button>
     </div>
 
     <div class="card">
-        <h2>🍽️ Qu'est-ce que tu manges ?</h2>
-        <textarea id="dish" placeholder="Ex. : magret de canard, sauce aux cerises"></textarea>
-        <button class="primary" id="btnPair" type="button" disabled>Trouver la bouteille</button>
+        <h2>Quelle bouteille ouvrir ?</h2>
+        <div class="label">Avec qui</div>
+        <div class="chips" data-group="qui">
+            <button type="button" class="chip">Seul</button>
+            <button type="button" class="chip">En couple</button>
+            <button type="button" class="chip">Entre amis</button>
+            <button type="button" class="chip">Ami connaisseur</button>
+            <button type="button" class="chip">Famille</button>
+        </div>
+        <div class="label">Moment</div>
+        <div class="chips" data-group="moment">
+            <button type="button" class="chip">Soirée chill</button>
+            <button type="button" class="chip">Apéro</button>
+            <button type="button" class="chip">Repas</button>
+            <button type="button" class="chip">Grande occasion</button>
+        </div>
+        <div class="label">Envie</div>
+        <div class="chips" data-group="envie">
+            <button type="button" class="chip">Bouteille simple</button>
+            <button type="button" class="chip">Belle bouteille</button>
+            <button type="button" class="chip">Rouge</button>
+            <button type="button" class="chip">Blanc</button>
+            <button type="button" class="chip">Bulles</button>
+            <button type="button" class="chip">Léger</button>
+            <button type="button" class="chip">Puissant</button>
+        </div>
+        <textarea id="ask" placeholder="Précise si tu veux : ce que tu manges, l'ambiance… (ex. : magret de canard, rien de trop lourd)"></textarea>
+        <button class="primary" id="btnAsk" type="button" disabled>Demander au sommelier</button>
+        <div id="chat"></div>
         <div id="status" class="muted"></div>
-        <div id="pairResult"></div>
+        <div class="row" id="followRow" style="display:none">
+            <button class="ghost" id="btnReset" type="button">Nouvelle discussion</button>
+        </div>
     </div>
 
     <div class="card">
@@ -64,26 +105,20 @@
         <div id="oldResult"></div>
     </div>
 
-    <div class="card">
-        <h2>🔎 Analyse de garde (IA)</h2>
-        <div class="muted">L'IA classe chaque vin : à boire maintenant, à son apogée, ou à garder encore (avec jusqu'à quand).</div>
-        <button class="primary" id="btnKeep" type="button" disabled>Analyser ma cave</button>
-        <div id="keepStatus" class="muted"></div>
-        <div id="keepResult"></div>
-    </div>
-
 <script>
 (() => {
     const KEY_STORAGE = "etiquette-auto.anthropicKey";   // même clé que la mini-app Étiquette → fiche
-    // Modèles Claude essayés dans l'ordre : Haiku (rapide, peu cher), puis Sonnet si surcharge
-    const AI_MODELS = ["claude-haiku-5-5", "claude-sonnet-5-5"];
+    // Modèles Claude essayés dans l'ordre : Sonnet (meilleur conseil), puis Haiku si surcharge
+    const AI_MODELS = ["claude-sonnet-5-5", "claude-haiku-5-5"];
     const AI_URL = "https://api.anthropic.com/v1/messages";
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     const YEAR = new Date().getFullYear();
 
     const $ = id => document.getElementById(id);
     const status = t => { $("status").textContent = t || ""; };
-    let cellar = [];   // vins en cave (bouteilles > 0), données simplifiées
+    let cellar = [];      // vins en cave (bouteilles > 0)
+    let byId = new Map();
+    let history = [];     // messages échangés avec le sommelier
 
     // ---------- Clé API ----------
     function readKey() { try { return localStorage.getItem(KEY_STORAGE) || ""; } catch (e) { return ""; } }
@@ -100,6 +135,8 @@
     }
 
     // ---------- Cave ----------
+    const endOf = w => w.drinkTo || w.apogeeTo || null;
+
     async function loadCellar() {
         const wines = await sdk.cellar.wine.getAll();   // première lecture seule : PLOC demande l'autorisation
         const [colors, appellations, regions] = [
@@ -130,18 +167,27 @@
             region: R.get(w.regionId) || null,
             grapes: w.grapes || null,
             bottles: w.bottles,
+            price: w.price || null,
             drinkFrom: (w.drinkPeriod && w.drinkPeriod.from) || null,
             drinkTo: (w.drinkPeriod && w.drinkPeriod.to) || null,
-            apogeeFrom: (w.apogee && w.apogee.from) || null,
             apogeeTo: (w.apogee && w.apogee.to) || null,
             places: places.get(w.id) || []
         })).toArray();
+        byId = new Map(cellar.map(w => [w.id, w]));
         const bottles = cellar.reduce((n, w) => n + w.bottles, 0);
         $("summary").textContent = cellar.length + " vins en cave (" + bottles + " bouteilles)";
     }
 
-    // ---------- Affichage ----------
-    function wineLine(w, why) {
+    // Priorité de consommation : 1 = à boire vite, 3 = vin de garde
+    function priority(w) {
+        const end = endOf(w);
+        if (end && end <= YEAR + 1) return 1;
+        if (w.drinkFrom && w.drinkFrom > YEAR) return 3;
+        return 2;
+    }
+
+    // ---------- Affichage d'un vin ----------
+    function wineLine(w, desc, why) {
         const div = document.createElement("div");
         div.className = "wine";
         const b = document.createElement("b");
@@ -150,17 +196,30 @@
         meta.className = "muted";
         meta.textContent = [w.color, w.appellation || w.region, w.bottles + " bt"].filter(Boolean).join(" · ");
         div.append(b, meta);
+        const p = priority(w);
+        if (p !== 2) {
+            const tag = document.createElement("span");
+            tag.className = "tag" + (p === 1 ? " urgent" : "");
+            tag.textContent = p === 1 ? "À boire en priorité" : "Vin de garde";
+            div.append(tag);
+        }
         const where = document.createElement("div");
         where.className = "where";
         where.textContent = w.places.length
             ? "📍 " + w.places.slice(0, 3).join(" ; ") + (w.places.length > 3 ? " (+" + (w.places.length - 3) + ")" : "")
             : "📍 Emplacement non renseigné";
         div.append(where);
+        if (desc) {
+            const d = document.createElement("div");
+            d.className = "desc";
+            d.textContent = desc;
+            div.append(d);
+        }
         if (why) {
-            const p = document.createElement("div");
-            p.className = "why";
-            p.textContent = why;
-            div.append(p);
+            const y = document.createElement("div");
+            y.className = "why";
+            y.textContent = why;
+            div.append(y);
         }
         const open = document.createElement("button");
         open.className = "ghost";
@@ -183,12 +242,34 @@
         return JSON.parse(text.slice(start, end + 1));
     }
 
-    async function askAI(prompt) {
+    function systemPrompt() {
+        const list = cellar.map(w => ({
+            id: w.id, vin: w.name, millesime: w.vintage, couleur: w.color,
+            appellation: w.appellation || w.region, cepages: w.grapes, bouteilles: w.bottles,
+            prix: w.price, boireDe: w.drinkFrom, boireAvant: endOf(w),
+            priorite: ["", "à boire vite", "prêt", "garde"][priority(w)]
+        }));
+        return "Tu es le sommelier personnel de l'utilisateur, chaleureux et précis, et tu parles français. " +
+            "Nous sommes en " + YEAR + ". Voici les vins de sa cave (JSON) : " + JSON.stringify(list) + ". " +
+            "Règles : recommande UNIQUEMENT des vins de cette liste (1 à 3). " +
+            "Classe-les toujours en mettant D'ABORD ceux à boire vite (priorite « à boire vite », ou fin de période proche), " +
+            "puis ceux prêts à boire ; un vin de garde seulement en dernier et seulement s'il est vraiment le meilleur choix. " +
+            "Adapte au contexte : une belle bouteille pour une grande occasion ou un ami connaisseur, " +
+            "une bouteille simple pour une soirée tranquille seul. " +
+            "Pour chaque vin, donne une description de sommelier (robe, nez, bouche, style, en 2 à 3 phrases évocatrices) " +
+            "et pourquoi il convient ici, avec un conseil de service (température, carafe). " +
+            "Réponds UNIQUEMENT en JSON compact, sans texte autour : " +
+            "{\"reply\":\"message court et naturel à l'utilisateur\",\"picks\":[{\"id\":\"…\",\"description\":\"…\",\"why\":\"…\"}]}. " +
+            "Si la question ne demande pas de bouteille (simple discussion), picks peut être vide.";
+    }
+
+    async function callAI() {
         const apiKey = readKey() || await askKey();
         if (!apiKey) throw new Error("Clé API manquante");
         const bodyFor = model => JSON.stringify({
-            model, max_tokens: 12000,
-            messages: [{ role: "user", content: prompt }]
+            model, max_tokens: 3000,
+            system: systemPrompt(),
+            messages: history
         });
         let lastError = "Pas de réponse du service IA";
         for (const model of AI_MODELS) {
@@ -210,7 +291,7 @@
                 try { data = JSON.parse(res.body); } catch (e) { continue; }
                 if (res.status === 200) {
                     const text = (data.content || []).map(c => c.text || "").join("");
-                    return parseJSON(text, data.stop_reason);
+                    return { text, parsed: parseJSON(text, data.stop_reason) };
                 }
                 lastError = (data.error && data.error.message) || data.message || ("Erreur " + res.status);
                 if (typeof lastError !== "string") lastError = JSON.stringify(lastError);
@@ -221,86 +302,63 @@
         throw new Error(lastError + " Réessaie dans une minute.");
     }
 
-    async function pair() {
-        const dish = $("dish").value.trim();
-        if (!dish) { await sdk.dialog.alert("Écris d'abord ce que tu manges."); return; }
+    // ---------- Discussion ----------
+    function selectedChips() {
+        return [...document.querySelectorAll(".chips")].map(g => {
+            const on = [...g.querySelectorAll(".chip.on")].map(c => c.textContent);
+            return on.length ? g.dataset.group + " : " + on.join(", ") : "";
+        }).filter(Boolean);
+    }
+
+    function addMessage(cls, text) {
+        const m = document.createElement("div");
+        m.className = "msg " + cls;
+        m.textContent = text;
+        $("chat").append(m);
+        return m;
+    }
+
+    async function ask() {
+        const ctx = selectedChips();
+        const free = $("ask").value.trim();
+        if (!ctx.length && !free) { await sdk.dialog.alert("Choisis une option ou écris ta demande."); return; }
         if (!cellar.length) { await sdk.dialog.alert("Aucun vin en cave."); return; }
-        $("btnPair").disabled = true;
-        $("pairResult").textContent = "";
-        status("Recherche du meilleur accord…");
+        const userText = [ctx.join(" ; "), free].filter(Boolean).join("\n");
+        addMessage("me", userText);
+        history.push({ role: "user", content: userText });
+        $("ask").value = "";
+        $("ask").placeholder = "Réponds pour affiner (ex. : plutôt blanc, moins cher, autre idée…)";
+        document.querySelectorAll(".chip.on").forEach(c => c.classList.remove("on"));
+        $("btnAsk").disabled = true;
+        status("Le sommelier réfléchit…");
         try {
-            const list = cellar.map(w => ({ id: w.id, vin: w.name, millesime: w.vintage, couleur: w.color,
-                appellation: w.appellation || w.region, cepages: w.grapes, boireAvant: w.drinkTo || w.apogeeTo }));
-            const prompt = "Tu es sommelier. Plat : « " + dish + " ». Nous sommes en " + YEAR + ". " +
-                "Voici les vins disponibles dans ma cave (JSON) : " + JSON.stringify(list) + ". " +
-                "Choisis au maximum 3 vins de CETTE liste uniquement, du meilleur au moins bon accord, " +
-                "en privilégiant à accord égal ceux qu'il faut boire bientôt. " +
-                "Réponds UNIQUEMENT en JSON : {\"picks\":[{\"id\":\"…\",\"why\":\"explication courte en français\"}]," +
-                "\"tip\":\"conseil de service court (température, carafe…)\"}. " +
-                "Si aucun vin ne convient vraiment, picks vide et explique dans tip quel type de vin acheter.";
-            const r = await askAI(prompt);
-            const byId = new Map(cellar.map(w => [w.id, w]));
-            const picks = (r.picks || []).filter(p => byId.has(p.id));
-            picks.forEach(p => $("pairResult").append(wineLine(byId.get(p.id), p.why)));
-            status(r.tip ? "💡 " + r.tip : (picks.length ? "" : "Aucun accord trouvé."));
+            const { text, parsed } = await callAI();
+            history.push({ role: "assistant", content: text });
+            const m = addMessage("ai", parsed.reply || "");
+            (parsed.picks || []).filter(p => byId.has(p.id))
+                .forEach(p => m.append(wineLine(byId.get(p.id), p.description, p.why)));
+            status("");
+            $("btnAsk").textContent = "Envoyer";
+            $("followRow").style.display = "";
+            m.scrollIntoView({ behavior: "smooth", block: "start" });
         } catch (e) {
+            history.pop();   // on retire la question restée sans réponse
             status("Erreur : " + e.message);
         } finally {
-            $("btnPair").disabled = false;
+            $("btnAsk").disabled = false;
         }
     }
 
-    function section(out, title, items) {
-        if (!items.length) return;
-        const h = document.createElement("h3");
-        h.textContent = title + " (" + items.length + ")";
-        out.append(h);
-        items.forEach(([w, why]) => out.append(wineLine(w, why)));
+    function resetChat() {
+        history = [];
+        $("chat").textContent = "";
+        $("btnAsk").textContent = "Demander au sommelier";
+        $("ask").placeholder = "Précise si tu veux : ce que tu manges, l'ambiance… (ex. : magret de canard, rien de trop lourd)";
+        $("followRow").style.display = "none";
+        status("");
     }
 
-    async function analyseKeep() {
-        if (!cellar.length) { await sdk.dialog.alert("Aucun vin en cave."); return; }
-        const out = $("keepResult");
-        if (out.childNodes.length) {            // déjà affichée : on la cache
-            out.textContent = "";
-            $("btnKeep").textContent = "Analyser ma cave";
-            return;
-        }
-        $("btnKeep").disabled = true;
-        $("keepStatus").textContent = "Analyse de " + cellar.length + " vins par l'IA…";
-        try {
-            const list = cellar.map(w => ({ id: w.id, vin: w.name, millesime: w.vintage, couleur: w.color,
-                appellation: w.appellation || w.region, cepages: w.grapes,
-                periodeSaisie: (w.drinkFrom || w.drinkTo) ? [w.drinkFrom, w.drinkTo] : null }));
-            const prompt = "Tu es sommelier. Nous sommes en " + YEAR + ". Pour chaque vin de ma cave (JSON) : " +
-                JSON.stringify(list) + ", estime son potentiel de garde (utilise periodeSaisie si elle existe). " +
-                "Réponds UNIQUEMENT en JSON : {\"items\":[{\"id\":\"…\",\"status\":\"boire|apogee|garder\"," +
-                "\"from\":année début apogée,\"to\":année fin apogée,\"why\":\"raison en 8 mots max\"}]}. " +
-                "boire = à boire maintenant ou rapidement (déclin proche ou vin à boire jeune), " +
-                "apogee = à son meilleur en ce moment, garder = gagnera à attendre.";
-            const r = await askAI(prompt);
-            const byId = new Map(cellar.map(w => [w.id, w]));
-            const groups = { boire: [], apogee: [], garder: [] };
-            (r.items || []).forEach(it => {
-                const w = byId.get(it.id);
-                if (!w || !groups[it.status]) return;
-                const span = (it.from || it.to) ? " (apogée " + (it.from || "?") + "–" + (it.to || "?") + ")" : "";
-                groups[it.status].push([w, (it.why || "") + span, it.to || 9999]);
-            });
-            groups.boire.sort((a, b) => a[2] - b[2]);
-            groups.garder.sort((a, b) => a[2] - b[2]);
-            section(out, "🍷 À boire maintenant", groups.boire);
-            section(out, "⭐ À l'apogée", groups.apogee);
-            section(out, "🕰️ À garder", groups.garder);
-            $("keepStatus").textContent = "";
-            if (out.childNodes.length) $("btnKeep").textContent = "Masquer l'analyse";
-        } catch (e) {
-            $("keepStatus").textContent = "Erreur : " + e.message;
-        } finally {
-            $("btnKeep").disabled = false;
-        }
-    }
-
+    // ---------- À boire en priorité ----------
     function oldest() {
         const out = $("oldResult");
         if (out.childNodes.length) {            // déjà affichée : on la cache
@@ -309,17 +367,17 @@
             return;
         }
         $("btnOld").textContent = "Masquer la liste";
-        const end = w => w.drinkTo || w.apogeeTo || null;
-        const urgent = cellar.filter(w => end(w) && end(w) <= YEAR + 1).sort((a, b) => end(a) - end(b));
+        const urgent = cellar.filter(w => endOf(w) && endOf(w) <= YEAR + 1).sort((a, b) => endOf(a) - endOf(b));
         const urgentIds = new Set(urgent.map(w => w.id));
         const old = cellar.filter(w => w.vintage && !urgentIds.has(w.id)).sort((a, b) => a.vintage - b.vintage).slice(0, 10);
         if (!urgent.length && !old.length) { out.textContent = "Aucun vin avec millésime ou période de dégustation renseignés."; return; }
-        urgent.forEach(w => out.append(wineLine(w, end(w) < YEAR ? "⚠️ Période dépassée depuis " + end(w) : "À boire avant fin " + end(w))));
-        old.forEach(w => out.append(wineLine(w, "Millésime " + w.vintage + " (" + (YEAR - w.vintage) + " ans)")));
+        urgent.forEach(w => out.append(wineLine(w, null, endOf(w) < YEAR ? "⚠️ Période dépassée depuis " + endOf(w) : "À boire avant fin " + endOf(w))));
+        old.forEach(w => out.append(wineLine(w, null, "Millésime " + w.vintage + " (" + (YEAR - w.vintage) + " ans)")));
     }
 
     // ---------- Démarrage ----------
     async function init() {
+        document.querySelectorAll(".chip").forEach(c => c.onclick = () => c.classList.toggle("on"));
         if (typeof sdk === "undefined") {
             $("summary").textContent = "Ouvre cette mini-app depuis PLOC.";
             $("btnKey").disabled = true;
@@ -327,13 +385,12 @@
         }
         await loadCellar();
         $("btnKey").onclick = () => askKey();
-        $("btnPair").onclick = () => pair();
+        $("btnAsk").onclick = () => ask();
+        $("btnReset").onclick = resetChat;
         $("btnOld").onclick = oldest;
-        $("btnKeep").onclick = () => analyseKeep();
-        $("btnPair").disabled = false;
+        $("btnAsk").disabled = false;
         $("btnOld").disabled = false;
-        $("btnKeep").disabled = false;
-        if (!readKey()) status("Renseigne ta clé Anthropic (bouton en haut à droite) pour les accords.");
+        if (!readKey()) status("Renseigne ta clé Anthropic (bouton en haut à droite).");
     }
 
     init().catch(e => {
