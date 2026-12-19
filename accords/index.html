@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="ploc:name" content="Accords mets-vins">
 <meta name="ploc:icon" content="food-pairing">
-<meta name="description" content="Dis ce que tu manges, l'IA (API Mistral) choisit la bouteille de ta cave et dit où elle est ; analyse aussi ce qu'il faut boire ou garder.">
+<meta name="description" content="Dis ce que tu manges, l'IA (API Anthropic Claude) choisit la bouteille de ta cave et dit où elle est ; analyse aussi ce qu'il faut boire ou garder.">
 <meta name="author" content="sergiu">
-<meta name="ploc:version" content="1.3.0">
+<meta name="ploc:version" content="1.5.0">
 <meta name="ploc:category" content="tasting">
 <meta name="ploc:permissions" content="read">
 <title>Accords mets-vins</title>
@@ -44,6 +44,7 @@
         <div>
             <h1>Accords mets-vins</h1>
             <div class="muted" id="summary">Chargement de ta cave…</div>
+            <small class="muted">v1.5 · Claude</small>
         </div>
         <button class="ghost" id="btnKey" type="button">Clé API</button>
     </div>
@@ -73,10 +74,10 @@
 
 <script>
 (() => {
-    const KEY_STORAGE = "etiquette-auto.mistralKey";   // même clé que la mini-app Étiquette → fiche
-    // Modèles Mistral essayés dans l'ordre (tous lisent les images)
-    const AI_MODELS = ["mistral-small-latest", "pixtral-12b-latest"];
-    const AI_URL = "https://api.mistral.ai/v1/chat/completions";
+    const KEY_STORAGE = "etiquette-auto.anthropicKey";   // même clé que la mini-app Étiquette → fiche
+    // Modèles Claude essayés dans l'ordre : Haiku (rapide, peu cher), puis Sonnet si surcharge
+    const AI_MODELS = ["claude-haiku-5-5", "claude-sonnet-5-5"];
+    const AI_URL = "https://api.anthropic.com/v1/messages";
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     const YEAR = new Date().getFullYear();
 
@@ -89,9 +90,9 @@
     function writeKey(v) { try { localStorage.setItem(KEY_STORAGE, v); } catch (e) { /* stockage indisponible */ } }
     async function askKey() {
         const v = await sdk.dialog.prompt({
-            title: "Clé API Mistral",
-            message: "Colle ta clé (console.mistral.ai → API Keys). Elle reste sur ce téléphone.",
-            placeholder: "ta clé Mistral",
+            title: "Clé API Anthropic",
+            message: "Colle ta clé (console.anthropic.com → API Keys). Elle reste sur ce téléphone.",
+            placeholder: "sk-ant-...",
             defaultValue: readKey()
         });
         if (v && v.trim()) { writeKey(v.trim()); await sdk.dialog.toast("Clé enregistrée"); }
@@ -175,30 +176,35 @@
         const apiKey = readKey() || await askKey();
         if (!apiKey) throw new Error("Clé API manquante");
         const bodyFor = model => JSON.stringify({
-            model, temperature: 0.3,
-            messages: [{ role: "user", content: prompt }],
-            response_format: { type: "json_object" }
+            model, max_tokens: 4000, temperature: 0.3,
+            messages: [{ role: "user", content: prompt }]
         });
         let lastError = "Pas de réponse du service IA";
         for (const model of AI_MODELS) {
             for (let attempt = 0; attempt < 2; attempt++) {
                 if (attempt) { status("Serveur IA chargé, nouvel essai…"); await sleep(3000); }
-                const res = await sdk.network.request({
-                    url: AI_URL, method: "POST", timeout: 90000,
-                    headers: { "content-type": "application/json", "authorization": "Bearer " + apiKey },
-                    body: bodyFor(model)
-                });
+                let res = null;
+                try {
+                    res = await sdk.network.request({
+                        url: AI_URL, method: "POST", timeout: 90000,
+                        headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
+                        body: bodyFor(model)
+                    });
+                } catch (e) {
+                    lastError = (e && e.code === "TIMEOUT") ? "Délai dépassé (réseau lent ?)" : ((e && e.message) || "Erreur réseau");
+                    continue;
+                }
                 if (!res || !res.body) continue;
                 let data = null;
                 try { data = JSON.parse(res.body); } catch (e) { continue; }
                 if (res.status === 200) {
-                    const text = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || "";
+                    const text = (data.content || []).map(c => c.text || "").join("");
                     return JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
                 }
-                lastError = data.message || (data.error && data.error.message) || data.detail || ("Erreur " + res.status);
+                lastError = (data.error && data.error.message) || data.message || ("Erreur " + res.status);
                 if (typeof lastError !== "string") lastError = JSON.stringify(lastError);
                 if (res.status === 400 || res.status === 401 || res.status === 403) throw new Error(lastError);
-                if (res.status === 404 || res.status === 422) break;
+                if (res.status === 404) break;
             }
         }
         throw new Error(lastError + " Réessaie dans une minute.");
@@ -316,7 +322,7 @@
         $("btnPair").disabled = false;
         $("btnOld").disabled = false;
         $("btnKeep").disabled = false;
-        if (!readKey()) status("Renseigne ta clé Mistral (bouton en haut à droite) pour les accords.");
+        if (!readKey()) status("Renseigne ta clé Anthropic (bouton en haut à droite) pour les accords.");
     }
 
     init().catch(e => {
