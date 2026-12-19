@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="ploc:name" content="Étiquette → fiche">
 <meta name="ploc:icon" content="camera">
-<meta name="description" content="Photographie une étiquette, l'IA (API Gemini de Google) lit les infos et crée la fiche du vin dans ta cave après validation.">
+<meta name="description" content="Photographie l'étiquette avant et arrière, l'IA (API Gemini de Google) lit les infos et crée la fiche du vin dans ta cave après validation.">
 <meta name="author" content="sergiu">
-<meta name="ploc:version" content="1.1.0">
+<meta name="ploc:version" content="1.2.0">
 <meta name="ploc:category" content="tools">
 <meta name="ploc:permissions" content="write">
 <title>Étiquette → fiche</title>
@@ -27,7 +27,10 @@
     button:disabled { opacity: .5; }
     .row { display: flex; gap: 8px; margin-top: 12px; }
     .row > * { flex: 1; }
-    img#preview { width: 100%; max-height: 260px; object-fit: contain; border-radius: 8px; display: none; margin-top: 12px; }
+    .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .shot { min-height: 120px; border: 1px dashed var(--muted); background: transparent; color: var(--text); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px; }
+    .shot img { width: 100%; max-height: 160px; object-fit: contain; border-radius: 6px; display: none; }
+    .shot.done { border-style: solid; border-color: var(--accent); }
     label { display: block; font-size: .8rem; color: var(--muted); margin-top: 10px; }
     input, select, textarea { font: inherit; width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
     textarea { min-height: 60px; }
@@ -42,15 +45,19 @@
     <div class="top">
         <div>
             <h1>Étiquette → fiche</h1>
-            <div class="muted">Photo de l'étiquette, l'IA remplit la fiche, tu valides.</div>
+            <div class="muted">Photo avant + arrière, l'IA remplit la fiche, tu valides.</div>
         </div>
         <button class="ghost" id="btnKey" type="button">Clé API</button>
     </div>
 
     <div class="card">
-        <input id="file" type="file" accept="image/*" capture="environment" class="hidden">
-        <button class="primary" id="btnPhoto" type="button">📷 Photographier l'étiquette</button>
-        <img id="preview" alt="Étiquette">
+        <input id="fileFront" type="file" accept="image/*" capture="environment" class="hidden">
+        <input id="fileBack" type="file" accept="image/*" capture="environment" class="hidden">
+        <div class="shots">
+            <button class="shot" id="btnFront" type="button"><img id="prevFront" alt="Avant"><span>📷 Étiquette avant</span></button>
+            <button class="shot" id="btnBack" type="button"><img id="prevBack" alt="Arrière"><span>📷 Contre-étiquette<br><small class="muted">facultatif</small></span></button>
+        </div>
+        <div class="row"><button class="primary" id="btnPhoto" type="button" disabled>Analyser les photos</button></div>
         <div id="status" class="muted"></div>
     </div>
 
@@ -74,11 +81,23 @@
         <label for="f-grapes">Cépages</label>
         <input id="f-grapes">
         <div class="grid2">
+            <div><label for="f-drinkFrom">À boire de</label><input id="f-drinkFrom" inputmode="numeric"></div>
+            <div><label for="f-drinkTo">À boire jusqu'à</label><input id="f-drinkTo" inputmode="numeric"></div>
+        </div>
+        <div class="grid2">
+            <div><label for="f-apoFrom">Apogée de</label><input id="f-apoFrom" inputmode="numeric"></div>
+            <div><label for="f-apoTo">Apogée jusqu'à</label><input id="f-apoTo" inputmode="numeric"></div>
+        </div>
+        <div class="grid2">
+            <div><label for="f-servFrom">Service min (°C)</label><input id="f-servFrom" inputmode="numeric"></div>
+            <div><label for="f-servTo">Service max (°C)</label><input id="f-servTo" inputmode="numeric"></div>
+        </div>
+        <div class="grid2">
             <div><label for="f-bottles">Bouteilles en cave</label><input id="f-bottles" inputmode="numeric" value="1"></div>
             <div><label for="f-format">Format</label><select id="f-format"></select></div>
         </div>
         <label for="f-comments">Commentaires</label>
-        <textarea id="f-comments"></textarea>
+        <textarea id="f-comments" rows="5"></textarea>
         <div class="row">
             <button class="ghost" id="btnCancel" type="button">Annuler</button>
             <button class="primary" id="btnSave" type="button">Créer la fiche</button>
@@ -95,7 +114,8 @@
 
     const $ = id => document.getElementById(id);
     const status = t => { $("status").textContent = t || ""; };
-    let photoBlob = null;
+    let photoFront = null;
+    let photoBack = null;
     let colors = [];
     let formats = [];
 
@@ -142,14 +162,19 @@
     }
 
     // ---------- IA ----------
-    async function readLabel(base64) {
+    async function readLabel(images) {
         const apiKey = readKey() || await askKey();
         if (!apiKey) throw new Error("Clé API manquante");
 
-        const prompt = "Lis cette étiquette de vin. Réponds UNIQUEMENT par un objet JSON avec ces clés " +
-            "(null si inconnu) : name (domaine ou château), cuvee, vintage (nombre), color " +
-            "(un de : rouge, blanc, rosé, effervescent, liquoreux), country, region, appellation, " +
-            "grapes (texte), degree (nombre), volumeCl (nombre). En français.";
+        const prompt = "Voici l'étiquette avant" + (images.length > 1 ? " et la contre-étiquette" : "") +
+            " d'une bouteille de vin. Lis-les et complète avec tes connaissances du vin pour créer une fiche complète. " +
+            "Réponds UNIQUEMENT par un objet JSON avec ces clés (null si inconnu) : " +
+            "name (domaine ou château), cuvee, vintage (nombre), color (un de : rouge, blanc, rosé, effervescent, liquoreux), " +
+            "country, region, appellation, grapes (texte, avec % si indiqués), degree (nombre), volumeCl (nombre), " +
+            "drinkFrom, drinkTo (années de la période de dégustation conseillée), apogeeFrom, apogeeTo (années), " +
+            "serviceFrom, serviceTo (température de service en °C), " +
+            "pairings (accords mets-vin, texte court), tasting (description de dégustation en 2 phrases), " +
+            "producerInfo (infos utiles lues sur la contre-étiquette : vinification, élevage, allergènes, texte court). En français.";
 
         const res = await sdk.network.request({
             url: AI_URL,
@@ -160,10 +185,8 @@
                 "x-goog-api-key": apiKey
             },
             body: JSON.stringify({
-                contents: [{ parts: [
-                    { inline_data: { mime_type: "image/jpeg", data: base64 } },
-                    { text: prompt }
-                ] }],
+                contents: [{ parts: images.map(b => ({ inline_data: { mime_type: "image/jpeg", data: b } }))
+                    .concat([{ text: prompt }]) }],
                 generationConfig: { responseMimeType: "application/json" }
             })
         });
@@ -211,19 +234,46 @@
         set("f-name", d.name); set("f-cuvee", d.cuvee); set("f-vintage", d.vintage);
         set("f-degree", d.degree); set("f-country", d.country); set("f-region", d.region);
         set("f-appellation", d.appellation); set("f-grapes", d.grapes);
-        set("f-bottles", 1); set("f-comments", "");
+        set("f-bottles", 1);
+        set("f-drinkFrom", d.drinkFrom); set("f-drinkTo", d.drinkTo);
+        set("f-apoFrom", d.apogeeFrom); set("f-apoTo", d.apogeeTo);
+        set("f-servFrom", d.serviceFrom); set("f-servTo", d.serviceTo);
+        set("f-comments", [
+            d.tasting ? "Dégustation : " + d.tasting : "",
+            d.pairings ? "Accords : " + d.pairings : "",
+            d.producerInfo ? "Infos : " + d.producerInfo : ""
+        ].filter(Boolean).join("\n"));
         $("f-color").value = matchColor(d.color);
         $("f-format").value = matchFormat(d.volumeCl || 75);
         $("formCard").classList.remove("hidden");
         $("formCard").scrollIntoView({ behavior: "smooth" });
     }
 
+    function setShot(side, blob) {
+        const img = $("prev" + side), btn = $("btn" + side);
+        if (blob) { img.src = URL.createObjectURL(blob); img.style.display = "block"; btn.classList.add("done"); }
+        else { img.style.display = "none"; btn.classList.remove("done"); }
+        btn.querySelector("span").style.display = blob ? "none" : "";
+        $("btnPhoto").disabled = !photoFront;
+    }
+
     function resetAll() {
-        photoBlob = null;
-        $("preview").style.display = "none";
+        photoFront = null; photoBack = null;
+        setShot("Front", null); setShot("Back", null);
         $("formCard").classList.add("hidden");
-        $("file").value = "";
+        $("fileFront").value = ""; $("fileBack").value = "";
         status("");
+    }
+
+    const num = id => { const v = parseFloat($(id).value.replace(",", ".")); return isNaN(v) ? null : v; };
+    const period = (a, b) => (a == null && b == null) ? null : new Period({ from: a, to: b });
+
+    async function attachPhoto(wine, blob, filename, asMainImage) {
+        const doc = new Document({});
+        await doc.loadFromFile(new File([blob], filename, { type: "image/jpeg" }));
+        doc.parent = wine;
+        await doc.save();
+        if (asMainImage) { wine.image = doc; await wine.save(); }
     }
 
     // Cherche une région / appellation / pays déjà connu de PLOC par son nom
@@ -251,7 +301,7 @@
 
         const ok = await sdk.dialog.confirm({
             title: "Créer la fiche ?",
-            message: "Une nouvelle fiche « " + name + (vintage ? " " + vintage : "") + " » sera ajoutée à ta cave avec la photo.",
+            message: "Une nouvelle fiche « " + name + (vintage ? " " + vintage : "") + " » sera ajoutée à ta cave avec " + (photoBack ? "les 2 photos." : "la photo."),
             okLabel: "Créer"
         });
         if (!ok) return;
@@ -268,6 +318,12 @@
             wine.bottles = parseInt($("f-bottles").value, 10) || 0;
             if ($("f-color").value) wine.color = $("f-color").value;
             if ($("f-format").value) wine.bottleFormat = $("f-format").value;
+            const drink = period(num("f-drinkFrom"), num("f-drinkTo"));
+            const apo = period(num("f-apoFrom"), num("f-apoTo"));
+            const serv = period(num("f-servFrom"), num("f-servTo"));
+            if (drink) wine.drinkPeriod = drink;
+            if (apo) wine.apogee = apo;
+            if (serv) wine.service = serv;
 
             // Géographie : on relie aux fiches PLOC existantes, sinon on garde le texte en commentaire
             const notes = [];
@@ -282,18 +338,12 @@
 
             await wine.save();
 
-            // Photo de l'étiquette
-            if (photoBlob) {
-                try {
-                    const doc = new Document({});
-                    await doc.loadFromFile(new File([photoBlob], "etiquette.jpg", { type: "image/jpeg" }));
-                    doc.parent = wine;
-                    await doc.save();
-                    wine.image = doc;
-                    await wine.save();
-                } catch (e) {
-                    await sdk.dialog.toast("Fiche créée, mais la photo n'a pas pu être jointe");
-                }
+            // Photos : avant = image principale, arrière = document joint
+            try {
+                if (photoFront) await attachPhoto(wine, photoFront, "etiquette-avant.jpg", true);
+                if (photoBack) await attachPhoto(wine, photoBack, "etiquette-arriere.jpg", false);
+            } catch (e) {
+                await sdk.dialog.toast("Fiche créée, mais une photo n'a pas pu être jointe");
             }
 
             await sdk.haptics.success();
@@ -322,27 +372,37 @@
         fillSelect($("f-format"), formats, "— Format —");
 
         $("btnKey").onclick = () => askKey();
-        $("btnPhoto").onclick = () => $("file").click();
+        $("btnFront").onclick = () => $("fileFront").click();
+        $("btnBack").onclick = () => $("fileBack").click();
         $("btnCancel").onclick = resetAll;
         $("btnSave").onclick = () => save();
-        $("file").onchange = async () => {
-            const file = $("file").files[0];
+        const onPick = side => async () => {
+            const file = $("file" + side).files[0];
             if (!file) return;
+            try {
+                const blob = await resize(file);
+                if (side === "Front") photoFront = blob; else photoBack = blob;
+                setShot(side, blob);
+                status(photoFront ? "Ajoute la contre-étiquette si tu veux, puis « Analyser »." : "Prends aussi l'étiquette avant.");
+            } catch (e) { status("Erreur : " + e.message); }
+        };
+        $("fileFront").onchange = onPick("Front");
+        $("fileBack").onchange = onPick("Back");
+        $("btnPhoto").onclick = async () => {
+            if (!photoFront) return;
             $("btnPhoto").disabled = true;
             $("formCard").classList.add("hidden");
             try {
-                status("Préparation de la photo…");
-                photoBlob = await resize(file);
-                $("preview").src = URL.createObjectURL(photoBlob);
-                $("preview").style.display = "block";
-                status("Lecture de l'étiquette par l'IA…");
-                const data = await readLabel(await blobToBase64(photoBlob));
+                status("Lecture des étiquettes par l'IA…");
+                const imgs = [await blobToBase64(photoFront)];
+                if (photoBack) imgs.push(await blobToBase64(photoBack));
+                const data = await readLabel(imgs);
                 status("Vérifie et corrige si besoin, puis crée la fiche.");
                 showForm(data);
             } catch (e) {
                 status("Erreur : " + e.message);
             } finally {
-                $("btnPhoto").disabled = false;
+                $("btnPhoto").disabled = !photoFront;
             }
         };
         if (!readKey()) status("Commence par renseigner ta clé API (bouton en haut à droite).");
