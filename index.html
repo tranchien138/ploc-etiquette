@@ -7,7 +7,7 @@
 <meta name="ploc:icon" content="camera">
 <meta name="description" content="Photographie l'étiquette avant et arrière, l'IA (API Mistral) lit les infos et crée la fiche du vin dans ta cave après validation.">
 <meta name="author" content="sergiu">
-<meta name="ploc:version" content="1.4.0">
+<meta name="ploc:version" content="1.5.0">
 <meta name="ploc:category" content="tools">
 <meta name="ploc:permissions" content="write">
 <title>Étiquette → fiche</title>
@@ -45,7 +45,7 @@
     <div class="top">
         <div>
             <h1>Étiquette → fiche</h1>
-            <div class="muted">Photo avant + arrière, l'IA remplit la fiche, tu valides.</div>
+            <div class="muted">Photo avant + arrière, l'IA remplit la fiche, tu valides. <small>(v1.5 · Mistral)</small></div>
         </div>
         <button class="ghost" id="btnKey" type="button">Clé API</button>
     </div>
@@ -112,7 +112,7 @@
     const AI_MODELS = ["mistral-small-latest", "pixtral-12b-latest"];
     const AI_URL = "https://api.mistral.ai/v1/chat/completions";
     const sleep = ms => new Promise(r => setTimeout(r, ms));
-    const MAX_SIDE = 1280;                         // la photo est réduite avant envoi
+    const MAX_SIDE = 1000;                         // la photo est réduite avant envoi (plus léger = plus rapide)
 
     const $ = id => document.getElementById(id);
     const status = t => { $("status").textContent = t || ""; };
@@ -146,7 +146,7 @@
                 c.width = Math.round(img.width * scale);
                 c.height = Math.round(img.height * scale);
                 c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-                c.toBlob(b => b ? resolve(b) : reject(new Error("Conversion impossible")), "image/jpeg", 0.85);
+                c.toBlob(b => b ? resolve(b) : reject(new Error("Conversion impossible")), "image/jpeg", 0.7);
                 URL.revokeObjectURL(img.src);
             };
             img.onerror = () => reject(new Error("Image illisible"));
@@ -191,11 +191,17 @@
         for (const model of AI_MODELS) {
             for (let attempt = 0; attempt < 2; attempt++) {
                 if (attempt) { status("Serveur IA chargé, nouvel essai…"); await sleep(3000); }
-                const res = await sdk.network.request({
-                    url: AI_URL, method: "POST", timeout: 60000,
-                    headers: { "content-type": "application/json", "authorization": "Bearer " + apiKey },
-                    body: bodyFor(model)
-                });
+                let res = null;
+                try {
+                    res = await sdk.network.request({
+                        url: AI_URL, method: "POST", timeout: 90000,
+                        headers: { "content-type": "application/json", "authorization": "Bearer " + apiKey },
+                        body: bodyFor(model)
+                    });
+                } catch (e) {
+                    lastError = (e && e.code === "TIMEOUT") ? "Délai dépassé (réseau lent ?)" : ((e && e.message) || "Erreur réseau");
+                    continue;
+                }
                 if (!res || !res.body) continue;
                 let parsed = null;
                 try { parsed = JSON.parse(res.body); } catch (e) { continue; }
@@ -406,7 +412,7 @@
             $("btnPhoto").disabled = true;
             $("formCard").classList.add("hidden");
             try {
-                status("Lecture des étiquettes par l'IA…");
+                status("Lecture des étiquettes par l'IA (10 à 30 s)…");
                 const imgs = [await blobToBase64(photoFront)];
                 if (photoBack) imgs.push(await blobToBase64(photoBack));
                 const data = await readLabel(imgs);
