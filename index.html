@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="ploc:name" content="Étiquette → fiche">
 <meta name="ploc:icon" content="camera">
-<meta name="description" content="Photographie une étiquette, l'IA (API Anthropic) lit les infos et crée la fiche du vin dans ta cave après validation.">
+<meta name="description" content="Photographie une étiquette, l'IA (API Gemini de Google) lit les infos et crée la fiche du vin dans ta cave après validation.">
 <meta name="author" content="sergiu">
-<meta name="ploc:version" content="1.0.0">
+<meta name="ploc:version" content="1.1.0">
 <meta name="ploc:category" content="tools">
 <meta name="ploc:permissions" content="write">
 <title>Étiquette → fiche</title>
@@ -88,9 +88,9 @@
 <script>
 (() => {
     // Réglages
-    const KEY_STORAGE = "etiquette-auto.apiKey";
-    const AI_MODEL = "claude-haiku-5-5";          // modèle Anthropic avec vision, peu coûteux
-    const AI_URL = "https://api.anthropic.com/v1/messages";
+    const KEY_STORAGE = "etiquette-auto.geminiKey";
+    const AI_MODEL = "gemini-flash-latest";       // dernier modèle Flash de Google (offre gratuite)
+    const AI_URL = "https://generativelanguage.googleapis.com/v1beta/models/" + AI_MODEL + ":generateContent";
     const MAX_SIDE = 1280;                         // la photo est réduite avant envoi
 
     const $ = id => document.getElementById(id);
@@ -105,9 +105,9 @@
 
     async function askKey() {
         const v = await sdk.dialog.prompt({
-            title: "Clé API Anthropic",
-            message: "Colle ta clé (console.anthropic.com). Elle reste sur ce téléphone.",
-            placeholder: "sk-ant-...",
+            title: "Clé API Gemini",
+            message: "Colle ta clé (aistudio.google.com/apikey). Elle reste sur ce téléphone.",
+            placeholder: "AIza...",
             defaultValue: readKey()
         });
         if (v && v.trim()) { writeKey(v.trim()); await sdk.dialog.toast("Clé enregistrée"); }
@@ -157,22 +157,22 @@
             timeout: 60000,
             headers: {
                 "content-type": "application/json",
-                "x-api-key": apiKey,
-                "anthropic-version": "2023-06-01"
+                "x-goog-api-key": apiKey
             },
             body: JSON.stringify({
-                model: AI_MODEL,
-                max_tokens: 600,
-                messages: [{ role: "user", content: [
-                    { type: "image", source: { type: "base64", media_type: "image/jpeg", data: base64 } },
-                    { type: "text", text: prompt }
-                ] }]
+                contents: [{ parts: [
+                    { inline_data: { mime_type: "image/jpeg", data: base64 } },
+                    { text: prompt }
+                ] }],
+                generationConfig: { responseMimeType: "application/json" }
             })
         });
         if (!res || !res.body) throw new Error("Pas de réponse du service IA");
         const data = JSON.parse(res.body);
         if (res.status !== 200) throw new Error((data.error && data.error.message) || ("Erreur " + res.status));
-        const text = (data.content || []).map(c => c.text || "").join("");
+        const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
+        const text = parts.map(p => p.text || "").join("");
+        if (!text) throw new Error("L'IA n'a rien renvoyé, réessaie avec une photo plus nette");
         const json = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
         return JSON.parse(json);
     }
